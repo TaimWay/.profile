@@ -70,6 +70,6 @@ jobs:
           name: macos-verify-logs-${{ matrix.runner }}-${{ github.run_id }}
           path: |
             verify-console.log
-            **/logs/
-          if-no-files-found: warn
+            logs/
+          if-no-files-found: error   # 强烈建议：找不到文件时直接失败
           retention-days: 14
