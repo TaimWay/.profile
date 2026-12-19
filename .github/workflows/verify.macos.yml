@@ -34,20 +34,35 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Run verify.sh
         shell: bash
         run: |
           bash verify.sh 2>&1 | tee verify-console.log
 
-          # verify.sh 里没有 set -e，cargo check / cargo run 失败时脚本本身可能仍返回 0。
-          # 这里根据脚本打印的 exit= 状态和失败提示判定整体结果。
-          if grep -Eq \
-            '(cargo check|pr2 cargo check|search example) exit=[1-9][0-9]*|PR #2 diff apply failed|failed to download PR #2 diff' \
-            verify-console.log; then
-            echo "::error::verify.sh reported failures. Check verify-console.log and logs/."
+          # 可选：确认基线确实复现了 E0282（证明这版脚本在测东西）
+          if ! grep -Eq 'error\[E0282\]|cargo check exit=101' verify-console.log; then
+            echo "::error::Expected baseline E0282 failure was not observed."
             exit 1
           fi
 
+          # 关键：PR #2 修复后必须成功，不能被基线失败误伤
+          if grep -Eq \
+            '(pr2 cargo check|search example) exit=[1-9][0-9]*|PR #2 diff apply failed|failed to download PR #2 diff' \
+            verify-console.log; then
+            echo "::error::verify.sh reported failures after PR #2. Check verify-console.log and logs/."
+            exit 1
+          fi
+
+          # 确认关键成功标记存在
+          grep -q 'pr2 cargo check exit=0' verify-console.log || exit 1
+          grep -q 'search example exit=0' verify-console.log || exit 1
+          
       - name: Upload verification logs
         if: always()
         uses: actions/upload-artifact@v4
