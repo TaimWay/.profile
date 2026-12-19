@@ -1,0 +1,60 @@
+name: Verify on macOS
+
+on:
+  workflow_dispatch:
+  # 公共仓库可以打开下面两个触发器；私有仓库慎用，macOS runner 按 10x 扣分钟
+  # push:
+  #   branches: [main]
+  # pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-macos:
+    name: macOS (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - macos-15
+          # 如果需要 Intel x64 macOS，取消注释；会多消耗一份 macOS 分钟
+          # - macos-15-intel
+
+    steps:
+      - name: Checkout verification script
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run verify.sh
+        shell: bash
+        run: |
+          bash verify.sh 2>&1 | tee verify-console.log
+
+          # verify.sh 里没有 set -e，cargo check / cargo run 失败时脚本本身可能仍返回 0。
+          # 这里根据脚本打印的 exit= 状态和失败提示判定整体结果。
+          if grep -Eq \
+            '(cargo check|pr2 cargo check|search example) exit=[1-9][0-9]*|PR #2 diff apply failed|failed to download PR #2 diff' \
+            verify-console.log; then
+            echo "::error::verify.sh reported failures. Check verify-console.log and logs/."
+            exit 1
+          fi
+
+      - name: Upload verification logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-verify-logs-${{ matrix.runner }}-${{ github.run_id }}
+          path: |
+            verify-console.log
+            **/logs/
+          if-no-files-found: warn
+          retention-days: 14
